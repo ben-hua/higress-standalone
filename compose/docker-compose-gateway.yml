@@ -1,0 +1,52 @@
+version: '3.9'
+
+networks:
+  higress-net:
+    external: false
+
+services:
+  gateway:
+    image: higress-registry.cn-hangzhou.cr.aliyuncs.com/higress/gateway:${HIGRESS_GATEWAY_TAG}
+    command:
+      - proxy
+      - router
+      - --concurrency
+      - "16"
+      - --domain
+      - higress-system.svc.cluster.local
+      - --proxyLogLevel=warning
+      - --proxyComponentLogLevel=misc:error
+      - --log_output_level=all:info
+      - --serviceCluster=higress-gateway
+    env_file:
+      - ./env/gateway.env
+    networks:
+      - higress-net
+    restart: always
+    ports:
+      - "${GATEWAY_HTTP_PORT:-80}:80/tcp"
+      - "${GATEWAY_HTTPS_PORT:-443}:443/tcp"
+      - "${GATEWAY_METRICS_PORT:-15020}:15020/tcp"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "curl",
+          "-fk",
+          "http://127.0.0.1:15021/healthz/ready"
+        ]
+      interval: 5s
+      timeout: 3s
+      retries: 6
+    volumes:
+      - ./volumes/pilot/config:/etc/istio/config:ro
+      - ./volumes/gateway/certs:/etc/certs:ro
+      - ./volumes/gateway/podinfo:/etc/istio/pod:ro
+      - ./volumes/gateway/istio/data:/var/lib/istio/data:rw
+      - ./volumes/gateway/log:/var/log/proxy:rw
+      - ./volumes/gateway/plugins/:/opt/higress/plugins/:rw
+    extra_hosts:
+      - "pilot.svc:${PILOT_IP}"
+      - "apiserver.svc:${APISERVER_IP}"
+      - "console.svc:${APISERVER_IP}"
+      - "controller.svc:${APISERVER_IP}"
