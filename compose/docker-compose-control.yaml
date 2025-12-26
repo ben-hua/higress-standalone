@@ -1,0 +1,228 @@
+version: '3.9'
+
+networks:
+  higress-net:
+    driver: bridge
+
+services:
+
+  initializer:
+    hostname: higress-initializer
+    image: higress-registry.cn-hangzhou.cr.aliyuncs.com/higress/runner:${HIGRESS_RUNNER_TAG}
+    command:
+      - ./init.sh
+    env_file:
+      - ./.env
+    profiles: [ "init" ]
+    networks:
+      - higress-net
+    volumes:
+      - ./volumes:/mnt/volumes
+      - ./scripts:/workspace
+      - ${FILE_ROOT_DIR:-./volumes/dummy}:/opt/data/:rw
+      
+  # 初始化任务 (只在第一台控制面机器运行一次即可，但保留在这里无妨)
+  precheck:
+    image: higress-registry.cn-hangzhou.cr.aliyuncs.com/higress/runner:${HIGRESS_RUNNER_TAG}
+    command:
+      - ./precheck.sh
+    env_file:
+      - ./.env
+    networks:
+      - higress-net
+    volumes:
+      - ./volumes:/mnt/volumes:rw
+      - ./scripts:/workspace:ro
+
+  apiserver:
+    hostname: higress-apiserver
+    image: higress-registry.cn-hangzhou.cr.aliyuncs.com/higress/api-server:${HIGRESS_API_SERVER_TAG}
+    command:
+      - --secure-port=8443
+      - --client-ca-file=/etc/api/ca.crt
+      - --tls-cert-file=/etc/api/server.crt
+      - --tls-private-key-file=/etc/api/server.key
+      - --storage=${CONFIG_STORAGE:-nacos}
+      - --nacos-server=${NACOS_SERVER_URL}
+      - --nacos-username=${NACOS_USERNAME}
+      - --nacos-password=${NACOS_PASSWORD}
+      - --nacos-access-key=${NACOS_ACCESS_KEY}
+      - --nacos-secret-key=${NACOS_SECRET_KEY}
+      - --nacos-ns-id=${NACOS_NS}
+      - --nacos-encryption-key-file=/etc/api/nacos.key
+    depends_on:
+      precheck:
+        condition: service_completed_successfully
+    networks:
+      higress-net:
+        aliases:
+          - apiserver.svc
+    restart: always
+    healthcheck:
+      test: [ "CMD", "curl", "-fk", "https://127.0.0.1:8443/readyz" ]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+    ports:
+      - "8443:8443" # 暴露 API Server 端口
+    volumes:
+      - ./volumes/api:/etc/api:ro
+    extra_hosts:
+      - "pilot:${CONTROLLER_LB_IP}"
+      - "pilot.svc:${CONTROLLER_LB_IP}"
+      - "apiserver:${CONTROLLER_LB_IP}"
+      - "apiserver.svc:${CONTROLLER_LB_IP}"
+      - "console:${CONTROLLER_LB_IP}"
+      - "console.svc:${CONTROLLER_LB_IP}"
+      - "controller:${CONTROLLER_LB_IP}"
+      - "controller.svc:${CONTROLLER_LB_IP}"
+      - "gateway:${GATEWAY_LB_IP}"
+      - "gateway.svc:${GATEWAY_LB_IP}"
+
+  # 准备任务：生成配置和证书
+  prepare:
+    hostname: higress-prepare
+    image: higress-registry.cn-hangzhou.cr.aliyuncs.com/higress/runner:${HIGRESS_RUNNER_TAG}
+    command:
+      - ./prepare.sh
+    env_file:
+      - ./.env
+    depends_on:
+      apiserver:
+        condition: service_healthy
+    networks:
+      - higress-net
+    restart: on-failure
+    volumes:
+      - ./volumes:/mnt/volumes:rw
+      - ./scripts:/workspace:ro
+    extra_hosts:
+      - "pilot:${CONTROLLER_LB_IP}"
+      - "pilot.svc:${CONTROLLER_LB_IP}"
+      - "apiserver:${CONTROLLER_LB_IP}"
+      - "apiserver.svc:${CONTROLLER_LB_IP}"
+      - "console:${CONTROLLER_LB_IP}"
+      - "console.svc:${CONTROLLER_LB_IP}"
+      - "controller:${CONTROLLER_LB_IP}"
+      - "controller.svc:${CONTROLLER_LB_IP}"
+      - "gateway:${GATEWAY_LB_IP}"
+      - "gateway.svc:${GATEWAY_LB_IP}"
+
+  controller:
+    image: higress-registry.cn-hangzhou.cr.aliyuncs.com/higress/higress:${HIGRESS_CONTROLLER_TAG}
+    command:
+      - serve
+      - --kubeconfig=/home/higress/.kube/config
+      - --gatewaySelectorKey=higress
+      - --gatewaySelectorValue=higress-system-higress-gateway
+    env_file:
+      - ./env/controller.env
+    depends_on:
+      prepare:
+        condition: service_completed_successfully
+    networks:
+      higress-net:
+        aliases:
+          - controller.svc
+    restart: always
+    healthcheck:
+      test: [ "CMD", "curl", "-f", "http://127.0.0.1:8888/ready" ]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+    volumes:
+      - ./volumes/kube:/home/higress/.kube:ro
+      - ./volumes/controller/log/nacos:/var/log/nacos:rw
+    extra_hosts:
+      - "pilot:${CONTROLLER_LB_IP}"
+      - "pilot.svc:${CONTROLLER_LB_IP}"
+      - "apiserver:${CONTROLLER_LB_IP}"
+      - "apiserver.svc:${CONTROLLER_LB_IP}"
+      - "console:${CONTROLLER_LB_IP}"
+      - "console.svc:${CONTROLLER_LB_IP}"
+      - "controller:${CONTROLLER_LB_IP}"
+      - "controller.svc:${CONTROLLER_LB_IP}"
+      - "gateway:${GATEWAY_LB_IP}"
+      - "gateway.svc:${GATEWAY_LB_IP}"
+
+  pilot:
+    image: higress-registry.cn-hangzhou.cr.aliyuncs.com/higress/pilot:${HIGRESS_PILOT_TAG}
+    command:
+      - discovery
+      - --monitoringAddr=:15014
+      - --domain=cluster.local
+      - --keepaliveMaxServerConnectionAge=30m
+      - --caCertFile=/etc/cacerts/ca-cert.pem
+    depends_on:
+      controller:
+        condition: service_healthy
+    env_file:
+      - ./env/pilot.env
+    networks:
+      higress-net:
+        aliases:
+          - pilot.svc
+    restart: always
+    healthcheck:
+      test: [ "CMD", "curl", "-fk", "http://127.0.0.1:8080/ready" ]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+    ports:
+      # 暴露 XDS 端口给数据面连接
+      - "15010:15010"
+      - "15012:15012"
+    volumes:
+      - ./volumes/kube:/var/run/secrets/remote:ro
+      - ./volumes/pilot/cacerts:/etc/cacerts:ro
+      - ./volumes/pilot/config:/etc/istio/config:ro
+    extra_hosts:
+      - "pilot:${CONTROLLER_LB_IP}"
+      - "pilot.svc:${CONTROLLER_LB_IP}"
+      - "apiserver:${CONTROLLER_LB_IP}"
+      - "apiserver.svc:${CONTROLLER_LB_IP}"
+      - "console:${CONTROLLER_LB_IP}"
+      - "console.svc:${CONTROLLER_LB_IP}"
+      - "controller:${CONTROLLER_LB_IP}"
+      - "controller.svc:${CONTROLLER_LB_IP}"
+      - "gateway:${GATEWAY_LB_IP}"
+      - "gateway.svc:${GATEWAY_LB_IP}"
+
+  console:
+    image: higress-registry.cn-hangzhou.cr.aliyuncs.com/higress/console:${HIGRESS_CONSOLE_TAG}
+    env_file:
+      - ./env/console.env
+    depends_on:
+      controller:
+        condition: service_healthy
+    networks:
+      higress-net:
+        aliases:
+          - console.svc
+    ports:
+      - "${CONSOLE_PORT:-8080}:8080"
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "curl",
+          "-fk",
+          "http://127.0.0.1:8080/"
+        ]
+      interval: 1s
+      timeout: 3s
+      retries: 60
+    restart: always
+    volumes:
+      - ./volumes/kube:/home/higress/.kube:ro
+    extra_hosts:
+      - "pilot:${CONTROLLER_LB_IP}"
+      - "pilot.svc:${CONTROLLER_LB_IP}"
+      - "apiserver:${CONTROLLER_LB_IP}"
+      - "apiserver.svc:${CONTROLLER_LB_IP}"
+      - "console:${CONTROLLER_LB_IP}"
+      - "console.svc:${CONTROLLER_LB_IP}"
+      - "controller:${CONTROLLER_LB_IP}"
+      - "controller.svc:${CONTROLLER_LB_IP}"
+      - "gateway:${GATEWAY_LB_IP}"
+      - "gateway.svc:${GATEWAY_LB_IP}"
