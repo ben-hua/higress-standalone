@@ -33,7 +33,17 @@ services:
     volumes:
       - ./volumes:/mnt/volumes:rw
       - ./scripts:/workspace:ro
-
+    extra_hosts:
+      - "pilot:${CONTROLLER_LB_IP}"
+      - "pilot.svc:${CONTROLLER_LB_IP}"
+      - "apiserver:${CONTROLLER_LB_IP}"
+      - "apiserver.svc:${CONTROLLER_LB_IP}"
+      - "console:${CONTROLLER_LB_IP}"
+      - "console.svc:${CONTROLLER_LB_IP}"
+      - "controller:${CONTROLLER_LB_IP}"
+      - "controller.svc:${CONTROLLER_LB_IP}"
+      - "gateway:${GATEWAY_LB_IP}"
+      - "gateway.svc:${GATEWAY_LB_IP}"
   apiserver:
     hostname: higress-apiserver
     image: higress-registry.cn-hangzhou.cr.aliyuncs.com/higress/api-server:${HIGRESS_API_SERVER_TAG}
@@ -130,6 +140,8 @@ services:
       interval: 1s
       timeout: 3s
       retries: 60
+    ports:
+      - "15051:15051"
     volumes:
       - ./volumes/kube:/home/higress/.kube:ro
       - ./volumes/controller/log/nacos:/var/log/nacos:rw
@@ -172,6 +184,7 @@ services:
       # 暴露 XDS 端口给数据面连接
       - "15010:15010"
       - "15012:15012"
+      - "15014:15014"
     volumes:
       - ./volumes/kube:/var/run/secrets/remote:ro
       - ./volumes/pilot/cacerts:/etc/cacerts:ro

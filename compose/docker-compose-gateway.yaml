@@ -44,6 +44,7 @@ services:
       - ./volumes/gateway/podinfo:/etc/istio/pod:ro
       - ./volumes/gateway/istio/data:/var/lib/istio/data:rw
       - ./volumes/gateway/log:/var/log/proxy:rw
+      - /home/developer/higress-standalone-2.1.9/higress-plugins:/home/higress/plugins:rw
     extra_hosts:
       - "pilot:${CONTROLLER_LB_IP}"
       - "pilot.svc:${CONTROLLER_LB_IP}"
