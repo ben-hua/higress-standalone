@@ -1,2 +1,2 @@
-compose/volumes/nacos/*
 compose/.configured
+bin/plugins/*
