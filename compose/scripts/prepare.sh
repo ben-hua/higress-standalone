@@ -156,12 +156,17 @@ EOF
 
     nacosAuthSecretName=""
 
-    if [ -n "$NACOS_USERNAME" ] && [ -n "$NACOS_PASSWORD" ]; then
+    # Check if username/password OR AKSK authentication is configured
+    if ([ -n "$NACOS_USERNAME" ] && [ -n "$NACOS_PASSWORD" ]) || ([ -n "$NACOS_ACCESS_KEY" ] && [ -n "$NACOS_SECRET_KEY" ]); then
       nacosAuthSecretName="nacos-auth-default"
       checkConfigExists "higress-system" "v1" "secrets" "$nacosAuthSecretName"
       if [ $? -ne 0 ]; then
         echo "  The Secret resource \"${nacosAuthSecretName}\" doesn't exist. Create it now..."
-        read -r -d '' nacosAuthSecretContent <<EOF
+        
+        # Build secret data based on authentication method
+        if [ -n "$NACOS_USERNAME" ] && [ -n "$NACOS_PASSWORD" ]; then
+          # Username/Password authentication
+          read -r -d '' nacosAuthSecretContent <<EOF
 apiVersion: v1
 kind: Secret
 metadata:
@@ -173,6 +178,22 @@ data:
   nacosPassword: $(echo -n "${NACOS_PASSWORD}" | base64 -w 0)
 type: Opaque
 EOF
+        elif [ -n "$NACOS_ACCESS_KEY" ] && [ -n "$NACOS_SECRET_KEY" ]; then
+          # AKSK authentication
+          read -r -d '' nacosAuthSecretContent <<EOF
+apiVersion: v1
+kind: Secret
+metadata:
+  creationTimestamp: "$(now)"
+  name: ${nacosAuthSecretName}
+  namespace: higress-system
+data:
+  nacosAccessKey: $(echo -n "${NACOS_ACCESS_KEY}" | base64 -w 0)
+  nacosSecretKey: $(echo -n "${NACOS_SECRET_KEY}" | base64 -w 0)
+type: Opaque
+EOF
+        fi
+        
         publishConfig "higress-system" "v1" "secrets" "${nacosAuthSecretName}" "$nacosAuthSecretContent"
         read -r -d '' mcpbridgeContent <<EOF
 ${mcpbridgeContent}

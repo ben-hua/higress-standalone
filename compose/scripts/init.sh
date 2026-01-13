@@ -91,7 +91,17 @@ initializeNacos() {
 
   echo "Initializing Nacos server..."
 
-  if [ -n "$NACOS_USERNAME" ] && [ -n "$NACOS_PASSWORD" ]; then
+  # Check for AKSK authentication first
+  if [ -n "$NACOS_ACCESS_KEY" ] && [ -n "$NACOS_SECRET_KEY" ]; then
+    # AKSK authentication - Note: AKSK is typically used in SDK client configuration
+    # For HTTP API operations during initialization, Nacos may not support AKSK login
+    # The AKSK will be used by the Go SDK in apiserver/controller
+    echo "  Note: AKSK authentication is configured for Nacos SDK."
+    echo "  HTTP API operations during initialization will proceed without authentication."
+    echo "  Ensure your Nacos instance allows namespace creation without auth, or configure username/password as well."
+    # Leave NACOS_ACCESS_TOKEN empty
+  elif [ -n "$NACOS_USERNAME" ] && [ -n "$NACOS_PASSWORD" ]; then
+    # Username/Password authentication
     NACOS_ACCESS_TOKEN="$(curl -s "${NACOS_SERVER_URL}/v1/auth/login" -X POST --data-urlencode "username=${NACOS_USERNAME}" --data-urlencode "password=${NACOS_PASSWORD}" | jq -rM '.accessToken')"
     # nacos-go-sdk is still using the API above for login. There is no need to support the new V3 API here.
     # if [ "$nacosApiVersion" == "1" ]; then
