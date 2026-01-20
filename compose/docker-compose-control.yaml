@@ -8,9 +8,10 @@ services:
 
   initializer:
     hostname: higress-initializer
-    image: higress-registry.cn-hangzhou.cr.aliyuncs.com/higress/runner:${HIGRESS_RUNNER_TAG}
+    image: higress-registry.cn-hangzhou.cr.aliyuncs.com/higress/initializer-python:${HIGRESS_INITIALIZER_PY_TAG:-latest}
     command:
-      - ./init.sh
+      - python
+      - /app/init.py
     env_file:
       - ./.env
     profiles: [ "init" ]
