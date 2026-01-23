@@ -1,0 +1,30 @@
+{
+  "name": "initializer-python",
+  "image": "python:3.11-slim",
+  "workspaceFolder": "/workspaces/initializer-python",
+  "postCreateCommand": "pip install --no-cache-dir -r requirements.txt",
+  "mounts": [
+    "source=${localEnv:HOME}/.codex,target=/home/hm/.codex,type=bind,readonly"
+  ],
+  "containerEnv": {
+    "http_proxy": "http://172.18.82.184:10808",
+    "https_proxy": "http://172.18.82.184:10808",
+    "HTTP_PROXY": "http://172.18.82.184:10808",
+    "HTTPS_PROXY": "http://172.18.82.184:10808"
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "ms-python.python",
+        "openai.chatgpt"
+      ]
+    },
+    "build": {
+      "args": {
+        "HTTP_PROXY": "http://172.18.82.184:10808",
+        "HTTPS_PROXY": "http://172.18.82.184:10808",
+        "NO_PROXY": "localhost,127.0.0.1"
+      }
+    }
+  }
+}
