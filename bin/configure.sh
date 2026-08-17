@@ -114,6 +114,16 @@ parseArgs() {
       MODE="params"
       shift
       ;;
+    --nacos-access-key=*)
+      NACOS_ACCESS_KEY="${1#*=}"
+      MODE="params"
+      shift
+      ;;
+    --nacos-secret-key=*)
+      NACOS_SECRET_KEY="${1#*=}"
+      MODE="params"
+      shift
+      ;;
     -k)
       NACOS_DATA_ENC_KEY="${2}"
       MODE="params"
@@ -233,6 +243,8 @@ resetEnv() {
   NACOS_NS=""
   NACOS_USERNAME=""
   NACOS_PASSWORD=""
+  NACOS_ACCESS_KEY=""
+  NACOS_SECRET_KEY=""
   # Not to reset the encryption key to avoid accidental key losts.
   # NACOS_DATA_ENC_KEY=""
 
@@ -283,14 +295,32 @@ configureNacosByArgs() {
     exit -1
   fi
 
-  if [ -n "$NACOS_USERNAME" ] || [ -n "$NACOS_PASSWORD" ]; then
+  if [ -n "$NACOS_USERNAME" ] || [ -n "$NACOS_PASSWORD" ] || [ -n "$NACOS_ACCESS_KEY" ] || [ -n "$NACOS_SECRET_KEY" ]; then
     if [ "$USE_BUILTIN_NACOS" == "Y" ]; then
-      echo "Built-in Nacos doesn't have auth enabled. Username and password settings will be ignored."
+      echo "Built-in Nacos doesn't have auth enabled. Username, password, and AKSK settings will be ignored."
       NACOS_USERNAME=""
       NACOS_PASSWORD=""
-    elif [ -z "$NACOS_USERNAME" ] || [ -z "$NACOS_PASSWORD" ]; then
-      echo "Both Nacos username and password shall be provided."
-      exit -1
+      NACOS_ACCESS_KEY=""
+      NACOS_SECRET_KEY=""
+    else
+      # Check if both username/password and AKSK are provided
+      if [ -n "$NACOS_USERNAME" ] || [ -n "$NACOS_PASSWORD" ]; then
+        if [ -n "$NACOS_ACCESS_KEY" ] || [ -n "$NACOS_SECRET_KEY" ]; then
+          echo "Cannot use both username/password and access key/secret key authentication methods simultaneously."
+          exit -1
+        fi
+        # Validate username/password pair
+        if [ -z "$NACOS_USERNAME" ] || [ -z "$NACOS_PASSWORD" ]; then
+          echo "Both Nacos username and password shall be provided."
+          exit -1
+        fi
+      elif [ -n "$NACOS_ACCESS_KEY" ] || [ -n "$NACOS_SECRET_KEY" ]; then
+        # Validate AKSK pair
+        if [ -z "$NACOS_ACCESS_KEY" ] || [ -z "$NACOS_SECRET_KEY" ]; then
+          echo "Both Nacos access key and secret key shall be provided."
+          exit -1
+        fi
+      fi
     fi
   fi
 
@@ -423,14 +453,36 @@ configureStandaloneNacosServer() {
     readNonEmpty "Is authentication enabled in the Nacos service (Y/N): "
     enableNacosAuth=$input
     if [ "$enableNacosAuth" == "Y" ] || [ "$enableNacosAuth" == "y" ]; then
-      readNonEmpty "Please provide the username to access Nacos: "
-      NACOS_USERNAME=$input
-      readNonEmptySecret "Please provide the password to access Nacos: "
-      NACOS_PASSWORD=$input
+      # Ask which authentication method to use
+      while true; do
+        readNonEmpty "Select authentication method (1=Username/Password, 2=AccessKey/SecretKey): "
+        authMethod=$input
+        if [ "$authMethod" == "1" ]; then
+          readNonEmpty "Please provide the username to access Nacos: "
+          NACOS_USERNAME=$input
+          readNonEmptySecret "Please provide the password to access Nacos: "
+          NACOS_PASSWORD=$input
+          NACOS_ACCESS_KEY=""
+          NACOS_SECRET_KEY=""
+          break
+        elif [ "$authMethod" == "2" ]; then
+          readNonEmpty "Please provide the access key to access Nacos: "
+          NACOS_ACCESS_KEY=$input
+          readNonEmptySecret "Please provide the secret key to access Nacos: "
+          NACOS_SECRET_KEY=$input
+          NACOS_USERNAME=""
+          NACOS_PASSWORD=""
+          break
+        else
+          echo "Unknown input: $authMethod. Please enter 1 or 2."
+        fi
+      done
       break
     elif [ "$enableNacosAuth" == "N" ] || [ "$enableNacosAuth" == "n" ]; then
       NACOS_USERNAME=""
       NACOS_PASSWORD=""
+      NACOS_ACCESS_KEY=""
+      NACOS_SECRET_KEY=""
       break
     else
       echo "Unknown input: $enableNacosAuth"
@@ -620,6 +672,8 @@ NACOS_SERVER_URL='${NACOS_SERVER_HTTP_URL}'
 NACOS_NS='${NACOS_NS:-${DEFAULT_NACOS_NS}}'
 NACOS_USERNAME='${NACOS_USERNAME}'
 NACOS_PASSWORD='${NACOS_PASSWORD}'
+NACOS_ACCESS_KEY='${NACOS_ACCESS_KEY}'
+NACOS_SECRET_KEY='${NACOS_SECRET_KEY}'
 NACOS_DATA_ENC_KEY='${NACOS_DATA_ENC_KEY}'
 NACOS_USE_RANDOM_DATA_ENC_KEY='${NACOS_USE_RANDOM_DATA_ENC_KEY}'
 NACOS_SERVER_TAG='${NACOS_SERVER_TAG}'

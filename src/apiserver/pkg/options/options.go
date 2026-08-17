@@ -136,6 +136,8 @@ type NacosOptions struct {
 	NamespaceId       string
 	Username          string
 	Password          string
+	AccessKey         string
+	SecretKey         string
 	TimeoutMs         uint64
 	LogDir            string
 	LogLevel          string
@@ -159,6 +161,10 @@ func (o *NacosOptions) AddFlags(fs *pflag.FlagSet) {
 		"The username used to access Nacos service. Leave it empty if authentication isn't enabled in Nacos.")
 	fs.StringVar(&o.Password, "nacos-password", "", ""+
 		"The password used to access Nacos service. Leave it empty if authentication isn't enabled in Nacos.")
+	fs.StringVar(&o.AccessKey, "nacos-access-key", "", ""+
+		"The access key used to access Nacos service. Used for AKSK authentication. Leave it empty if AKSK authentication isn't enabled in Nacos.")
+	fs.StringVar(&o.SecretKey, "nacos-secret-key", "", ""+
+		"The secret key used to access Nacos service. Used for AKSK authentication. Leave it empty if AKSK authentication isn't enabled in Nacos.")
 	fs.StringVar(&o.NamespaceId, "nacos-ns-id", "higress-system", ""+
 		"The namespace ID which Higress configurations are stored in. "+
 		"It is recommended to give Higress a separate namespace for a better isolation.")
@@ -215,6 +221,22 @@ func (o *NacosOptions) Validate() []error {
 		}
 	}
 
+	// Validate authentication credentials
+	hasUsernamePassword := o.Username != "" || o.Password != ""
+	hasAKSK := o.AccessKey != "" || o.SecretKey != ""
+
+	if hasUsernamePassword && hasAKSK {
+		errors = append(errors, fmt.Errorf("cannot use both username/password and access key/secret key authentication methods simultaneously"))
+	} else if hasUsernamePassword {
+		if o.Username == "" || o.Password == "" {
+			errors = append(errors, fmt.Errorf("both --nacos-username and --nacos-password must be provided together"))
+		}
+	} else if hasAKSK {
+		if o.AccessKey == "" || o.SecretKey == "" {
+			errors = append(errors, fmt.Errorf("both --nacos-access-key and --nacos-secret-key must be provided together"))
+		}
+	}
+
 	if o.EncryptionKeyFile != "" {
 		key, error := os.ReadFile(o.EncryptionKeyFile)
 		if error != nil {
@@ -242,17 +264,29 @@ func (o *NacosOptions) CreateConfigClient() (config_client.IConfigClient, error)
 		return nil, errors.New("nacos configuration is not set")
 	}
 
-	clientConfig := constant.NewClientConfig(
+	// Build client config options based on authentication method
+	configOptions := []constant.ClientOption{
 		constant.WithNamespaceId(o.NamespaceId),
-		constant.WithUsername(o.Username),
-		constant.WithPassword(o.Password),
 		constant.WithTimeoutMs(o.TimeoutMs),
 		constant.WithLogDir(o.LogDir),
 		constant.WithLogLevel(o.LogLevel),
 		constant.WithLogRollingConfig(&constant.ClientLogRollingConfig{MaxSize: o.LogMaxSize, MaxAge: o.LogMaxAge, MaxBackups: o.LogMaxBackups}),
 		constant.WithCacheDir(o.CacheDir),
 		constant.WithDisableUseSnapShot(NacosDisableUseSnapShot),
-	)
+	}
+
+	// Add authentication credentials based on which method is configured
+	if o.AccessKey != "" && o.SecretKey != "" {
+		// Use AKSK authentication
+		configOptions = append(configOptions, constant.WithAccessKey(o.AccessKey))
+		configOptions = append(configOptions, constant.WithSecretKey(o.SecretKey))
+	} else if o.Username != "" && o.Password != "" {
+		// Use username/password authentication
+		configOptions = append(configOptions, constant.WithUsername(o.Username))
+		configOptions = append(configOptions, constant.WithPassword(o.Password))
+	}
+
+	clientConfig := constant.NewClientConfig(configOptions...)
 
 	var serverConfigs []constant.ServerConfig
 	for _, server := range o.ServerHttpUrls {

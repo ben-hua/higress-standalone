@@ -71,6 +71,14 @@ docker compose
 
     用于访问 Nacos 的用户密码。仅用于 Nacos 启动了认证的情况下。
 
+  * --nacos-access-key=NACOS-ACCESS-KEY
+
+    用于访问 Nacos 的 Access Key（AKSK 认证方式）。仅用于 Nacos 启动了 AKSK 认证的情况下。
+
+  * --nacos-secret-key=NACOS-SECRET-KEY
+
+    用于访问 Nacos 的 Secret Key（AKSK 认证方式）。仅用于 Nacos 启动了 AKSK 认证的情况下。
+
   * -k, --data-enc-key=KEY
 
     用于加密敏感配置数据的密钥。长度必须为 32 个字符。若未设置，Higress 将自动生成一个随机的密钥。若需集群部署，此项必须设置。

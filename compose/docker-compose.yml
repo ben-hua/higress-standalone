@@ -80,6 +80,10 @@ services:
       - "${NACOS_USERNAME}"
       - --nacos-password
       - "${NACOS_PASSWORD}"
+      - --nacos-access-key
+      - "${NACOS_ACCESS_KEY}"
+      - --nacos-secret-key
+      - "${NACOS_SECRET_KEY}"
       - --nacos-ns-id
       - "${NACOS_NS}"
       - --nacos-encryption-key-file
